@@ -296,6 +296,9 @@ The repository is organized as follows:
 ```text
 BDA-Lab8-Redis-Book-Management/
 │
+├── docs/
+│   └── Redis_Book_Management_Report.pdf
+│
 ├── screenshots/
 │   ├── 01-main-menu.png
 │   ├── 02-create-read.png
