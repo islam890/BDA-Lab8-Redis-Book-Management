@@ -11,20 +11,19 @@ Master 1 – Data Science | Academic Year 2026–2027 | Semester 1
 
 The **Redis Book Management System** is a Java-based application developed to demonstrate the integration of a NoSQL database with a Java application using the Jedis client library.
 
-The system provides an interactive command-line interface (CLI) that enables users to manage a collection of books stored in Redis.
+The application provides an interactive command-line interface (CLI) for managing books stored in Redis.
 
-The application implements the four fundamental database operations:
+It implements:
 
-- **Create:** Add a new book to the database.
-- **Read:** Retrieve a book by its unique identifier or display all stored books.
-- **Update:** Modify the information of an existing book.
-- **Delete:** Remove a book from the database using its identifier.
+- **CRUD Operations:** Create, read, update, and delete books.
+- **Advanced Search:** Search books by ID, title, author, category, and publication year range.
+- **Secondary Indexing:** Use Redis Sets and Sorted Sets to support efficient search operations.
+- **Statistics & Analytics:** Display collection statistics, category distribution, author distribution, and publication-year information.
+- **Data Persistence:** Use Redis RDB snapshots to preserve data across server restarts.
 
-The primary objective is to demonstrate practical interaction with Redis through Java, including database connectivity, data storage, retrieval, modification, and deletion.
+The main objective is to apply Redis data structures and commands in a practical Java application.
 
 ## 2. Technologies and Tools
-
-The project uses the following technologies:
 
 | Technology | Version | Purpose |
 |---|---|---|
@@ -32,140 +31,270 @@ The project uses the following technologies:
 | Apache Maven | 3.9+ | Dependency and project management |
 | Redis | 7 | NoSQL data storage |
 | Jedis | 3.6.0 | Java client for Redis |
-| Docker | Desktop / Redis container | Redis deployment and execution |
-| NetBeans | 32 | Java development environment |
+| JUnit Jupiter | 5.11.4 | Automated testing |
+| Docker Desktop | — | Redis deployment |
+| NetBeans | 32 | Development environment |
 
 ## 3. System Architecture
 
-The application is organized into four main Java classes, each with a specific responsibility.
+The application is organized into four main Java classes.
 
 | Component | Responsibility |
 |---|---|
-| `Main.java` | Provides the interactive command-line interface and handles user input. |
-| `Book.java` | Defines the Book entity and its attributes, including constructors, getters, setters, and string representation. |
-| `BookService.java` | Implements the application's CRUD operations and communicates with Redis through Jedis. |
-| `RedisConfig.java` | Centralizes Redis connection configuration and provides connection testing functionality. |
+| `Main.java` | Provides the CLI, displays menus, and handles user input. |
+| `Book.java` | Represents a book and its attributes. |
+| `BookService.java` | Implements CRUD operations, indexing, searching, and statistics. |
+| `RedisConfig.java` | Manages Redis connections and database selection. |
 
 ### Application Workflow
 
-The application follows this general execution flow:
-
 1. The user selects an operation from the main menu.
-2. The `Main` class collects and validates the required input.
-3. The `BookService` class executes the requested operation.
-4. Jedis establishes communication with the Redis server.
-5. Redis processes the requested command and stores or returns the data.
-6. The application displays the operation result to the user.
+2. `Main` collects and validates the required input.
+3. `BookService` processes the requested operation.
+4. Jedis communicates with the Redis server.
+5. Redis executes the corresponding commands.
+6. The application displays the result.
 
 ## 4. Redis Data Model
 
-### 4.1 Redis Hashes
+The application uses Redis data structures to store books and organize searchable indexes.
 
-The application uses **Redis Hashes** to represent individual books.
+### 4.1 Redis Hashes – Book Records
 
-A Redis Hash stores multiple field-value pairs under a single key, making it suitable for representing structured objects.
+Each book is stored as a Redis Hash.
 
-Each book is stored using the following key naming convention:
+**Key naming convention:**
 
 ```text
 book:<id>
 ```
 
-For example:
+Example:
 
 ```text
-book:102
+book:B001
 ```
 
-### 4.2 Book Attributes
+A book contains the following fields:
 
-Each book is represented by the following fields:
-
-| Field | Data Type | Description |
+| Field | Type | Description |
 |---|---|---|
 | `id` | String | Unique book identifier |
-| `title` | String | Title of the book |
+| `title` | String | Book title |
 | `author` | String | Author's name |
-| `category` | String | Book category or subject |
-| `publicationYear` | String | Year of publication, stored as a string in Redis |
+| `category` | String | Book category |
+| `publicationYear` | String | Publication year |
 
-### 4.3 Example Redis Representation
-
-A book can be represented conceptually as follows:
+Example Redis representation:
 
 ```text
-Key: book:102
+Key: book:B001
 
-id                → 102
-title             → Clean Code
-author            → Robert C. Martin
-category          → Software Engineering
-publicationYear   → 2008
+id                -> B001
+title             -> Clean Code
+author            -> Robert C. Martin
+category          -> Software Engineering
+publicationYear   -> 2008
 ```
 
-This structure allows the application to retrieve and update individual book records using Redis Hash commands.
+Redis Hashes allow the application to store and retrieve multiple fields under a single key.
+
+### 4.2 Redis Sets – Secondary Indexes
+
+The application uses Redis Sets as secondary indexes for:
+
+- Book titles
+- Authors
+- Categories
+
+The key naming conventions are:
+
+```text
+idx:title:<normalized-title>
+idx:author:<normalized-author>
+idx:category:<normalized-category>
+```
+
+Each Set contains the IDs of books matching the indexed value.
+
+For example, a category index can contain:
+
+```text
+Key: idx:category:software engineering
+
+Members:
+B001
+B004
+```
+
+Sets allow the application to retrieve matching book IDs without scanning every book record.
+
+Text values are normalized before indexing and searching to provide consistent matching.
+
+### 4.3 Redis Sorted Sets – Publication Year Index
+
+A Redis Sorted Set is used to index publication years.
+
+```text
+Key: idx:year
+```
+
+Each member is a book ID, and its score represents the publication year.
+
+Example:
+
+| Member | Score |
+|---|---:|
+| B003 | 1999 |
+| B001 | 2008 |
+| B002 | 2018 |
+| B004 | 2018 |
+
+This structure supports publication-year range searches using sorted-set score queries.
+
+### 4.4 Index Maintenance
+
+When a book is added, updated, or deleted, the corresponding secondary indexes are maintained.
+
+- Adding a book inserts its ID into the relevant indexes.
+- Updating a book removes its previous index memberships and inserts the new ones.
+- Deleting a book removes its record and associated index memberships.
+
+Redis transactions using `WATCH`, `MULTI`, and `EXEC` are used in the relevant write operations to help maintain consistency.
 
 ## 5. Functional Implementation
 
-The system implements the following operations through the `BookService` class.
-
 ### 5.1 Create – Add a Book
 
-The application allows users to add a new book by providing its identifier, title, author, category, and publication year.
+The user provides:
 
-Before insertion, the system checks whether the identifier already exists to prevent duplicate records.
+- Book ID
+- Title
+- Author
+- Category
+- Publication year
 
-The book is then stored in Redis using the `HSET` command.
+The application checks whether the ID already exists.
+
+If it does not exist, the book Hash and its index memberships are created.
 
 ### 5.2 Read – Retrieve Books
 
-The application supports two retrieval operations:
+The application supports:
 
-- **Retrieve by ID:** Uses the `HGETALL` command to retrieve all fields associated with a specific book.
-- **Retrieve all books:** Identifies stored book keys and retrieves their corresponding hash data.
+- Retrieving a book by ID.
+- Displaying all stored books.
 
-If the requested book does not exist, the application displays an appropriate message.
+Book records are stored as Redis Hashes and retrieved using Jedis commands.
 
-### 5.3 Update – Modify a Book
+The application uses Redis `SCAN` to iterate over book keys when retrieving the complete collection.
 
-Users can update an existing book by specifying its identifier and entering the new information.
+### 5.3 Advanced Search
 
-The application first verifies that the book exists. It then updates the corresponding Redis Hash using `HSET`.
+The search functionality supports:
 
-### 5.4 Delete – Remove a Book
+| Search Criterion | Redis Structure |
+|---|---|
+| Book ID | Redis Hash |
+| Title | Redis Set |
+| Author | Redis Set |
+| Category | Redis Set |
+| Publication year range | Redis Sorted Set |
 
-Users can delete a book by providing its unique identifier.
+This approach demonstrates how secondary indexes can improve data retrieval without requiring a full collection scan for every search.
 
-The application uses the Redis `DEL` command to remove the corresponding key.
+### 5.4 Update – Modify a Book
 
-The system reports whether the deletion was successful or whether the requested book could not be found.
+Users can modify an existing book by providing its ID and entering the updated information.
+
+The application:
+
+1. Verifies that the book exists.
+2. Retrieves its previous values.
+3. Removes its old index memberships.
+4. Updates the Redis Hash.
+5. Adds its new index memberships.
+
+### 5.5 Delete – Remove a Book
+
+Users can delete a book using its unique ID.
+
+The application removes:
+
+- The book Hash.
+- Its title index membership.
+- Its author index membership.
+- Its category index membership.
+- Its publication-year index membership.
+
+### 5.6 Statistics & Analytics
+
+The application provides collection-level statistics, including:
+
+- Total number of books.
+- Number of distinct categories.
+- Number of distinct authors.
+- Books per category.
+- Books per author.
+- Oldest publication year.
+- Newest publication year.
+- Average publication year.
+- Most represented category.
 
 ## 6. Input Validation and Error Handling
 
-Basic input validation is implemented to improve application reliability and prevent invalid operations.
+The application implements basic validation to prevent invalid user operations.
 
-The application handles the following cases:
+Examples include:
 
 - Empty text fields are rejected.
 - Publication years must be positive integers.
-- Duplicate book identifiers are not accepted.
-- Attempts to update or delete non-existent books are handled appropriately.
-- Searches for non-existent books return a clear message.
+- Duplicate book IDs are rejected.
+- Updating or deleting a non-existent book is handled.
+- Invalid year ranges are rejected by the CLI.
+- Searches for non-existent records are handled appropriately.
 
-## 7. Requirements
+## 7. Redis Persistence
+
+Redis supports persistence through RDB snapshots.
+
+The project uses the Redis RDB persistence mechanism to save the in-memory dataset into a file named:
+
+```text
+dump.rdb
+```
+
+In the Docker environment, the Redis data directory is:
+
+```text
+/data
+```
+
+A Docker Volume is mounted at this location to preserve Redis data independently of the container lifecycle.
+
+The persistence mechanism was verified by:
+
+1. Executing `BGSAVE` to trigger a background snapshot.
+2. Checking `INFO persistence` for a successful save status.
+3. Restarting the Redis container.
+4. Verifying that the stored database keys and book records remained available.
+
+AOF persistence is disabled in the current configuration.
+
+## 8. Requirements
 
 Before running the application, ensure that the following software is installed:
 
-- Java Development Kit (JDK) 17 or compatible.
+- JDK 17 or compatible.
 - Apache Maven 3.9 or later.
 - Docker Desktop.
-- A Redis 7 server instance.
+- Redis 7 running in a Docker container.
 
-The project uses Maven to manage its dependencies, including Jedis 3.6.0.
+Maven automatically manages the required Java dependencies.
 
-## 8. Installation and Execution
+## 9. Installation and Execution
 
-### 8.1 Clone the Repository
+### 9.1 Clone the Repository
 
 ```powershell
 git clone https://github.com/islam890/BDA-Lab8-Redis-Book-Management.git
@@ -173,29 +302,27 @@ git clone https://github.com/islam890/BDA-Lab8-Redis-Book-Management.git
 cd BDA-Lab8-Redis-Book-Management
 ```
 
-### 8.2 Start the Redis Server
+### 9.2 Start Redis
 
-If the Redis Docker container has already been created, start it using:
+If the Redis container already exists:
 
 ```powershell
 docker start redis-server
 ```
 
-If a Redis container has not yet been created, create and start one using:
+For a new environment, create a container with a named persistent volume:
 
 ```powershell
-docker run -d --name redis-server -p 6379:6379 redis:7-alpine
+docker run -d --name redis-server -p 6379:6379 -v redis-data:/data redis:7-alpine
 ```
 
-### 8.3 Verify the Redis Connection
-
-Open the Redis CLI:
+### 9.3 Verify the Redis Connection
 
 ```powershell
 docker exec -it redis-server redis-cli
 ```
 
-Execute the following command:
+Execute:
 
 ```redis
 PING
@@ -207,31 +334,25 @@ Expected response:
 PONG
 ```
 
-The `PONG` response confirms that the Redis server is running and responding to requests.
-
-### 8.4 Compile the Project
-
-From the project root directory, execute:
+### 9.4 Compile the Project
 
 ```powershell
 mvn clean compile
 ```
 
-Maven resolves the required dependencies and compiles the Java source files.
-
-### 8.5 Run the Application
-
-Execute the following command:
+### 9.5 Run the Application
 
 ```powershell
 mvn exec:java "-Dexec.mainClass=com.bda.Main"
 ```
 
-The interactive menu will appear in the terminal.
+The interactive application menu will appear in the terminal.
 
-## 9. Application Interface
+**Database configuration:** The application uses Redis DB1 by default. Maven tests use DB2 to isolate test data from the application's database.
 
-The application provides the following command-line menu:
+## 10. Application Interface
+
+The main menu provides the following operations:
 
 ```text
 ======================================
@@ -241,57 +362,85 @@ The application provides the following command-line menu:
 ------------- MAIN MENU -------------
 1. Add a new book
 2. View all books
-3. Search for a book
+3. Advanced Search
 4. Update a book
 5. Delete a book
+6. Statistics & Analytics
 0. Exit
 -------------------------------------
 ```
 
-Users can select an operation by entering its corresponding number.
+The Advanced Search option provides additional search criteria, including ID, title, author, category, and publication-year range.
 
-## 10. Screenshots and Demonstration
+## 11. Screenshots and Demonstration
 
-The following screenshots illustrate the main application operations.
+The `screenshots/` directory contains seven screenshots demonstrating the application's main interface and functionality.
 
-### 10.1 Main Menu
+### 11.1 Main Menu
 
 ![Main Menu](screenshots/01-main-menu.png)
 
-### 10.2 Create and Read Operations
+### 11.2 Create and Read Operations
 
-![Create and Read](screenshots/02-create-read.png)
+**Adding a New Book**
 
-### 10.3 Update Operation
+![Create Book](screenshots/02.1-create-read.png)
 
-![Update Book](screenshots/03-update-book.png)
+**Viewing All Books**
 
-### 10.4 Delete Operation
+![View All Books](screenshots/02.2-view-all-books.png)
 
-![Delete Book](screenshots/04-delete-book.png)
+### 11.3 Advanced Search
 
-## 11. Testing and Verification
+![Advanced Search](screenshots/03-advanced-search.png)
 
-The application was executed and tested to verify the correct implementation of its main functionalities.
+### 11.4 Update Operation
 
-The following test scenarios were performed:
+![Update Book](screenshots/04-update-book.png)
 
-| Test Case | Expected Result | Status |
-|---|---|---|
-| Add a new book | Book is stored successfully in Redis. | Passed |
-| Display all books | Stored books are displayed. | Passed |
-| Search by ID | The corresponding book is retrieved. | Passed |
-| Update an existing book | Book information is modified. | Passed |
-| Delete an existing book | The corresponding Redis key is removed. | Passed |
-| Search after deletion | The deleted book is reported as not found. | Passed |
-| Submit empty text input | Invalid input is rejected. | Passed |
-| Add a duplicate ID | Duplicate record is rejected. | Passed |
+### 11.5 Delete Operation
 
-The project was successfully compiled and executed using Maven, Java, Redis, and Jedis.
+![Delete Book](screenshots/05-delete-book.png)
 
-## 12. Project Structure
+### 11.6 Statistics and Analytics
 
-The repository is organized as follows:
+![Statistics and Analytics](screenshots/06-statistics-analytics.png)
+
+## 12. Testing and Verification
+
+Automated tests are implemented using JUnit 5.
+
+The test suite currently covers six scenarios:
+
+| Test Case | Verification |
+|---|---|
+| Add and retrieve a book | Checks that all book fields are stored and retrieved correctly. |
+| Duplicate ID | Ensures duplicate identifiers are rejected. |
+| Update and indexes | Checks that updates maintain the relevant indexes. |
+| Delete and indexes | Checks that deletion removes the record and index memberships. |
+| Normalized text search | Verifies case- and whitespace-normalized searching. |
+| Publication-year range | Verifies inclusive year-range search. |
+
+Run the automated tests using:
+
+```powershell
+mvn clean test
+```
+
+**Latest verification result:**
+
+```text
+Tests run: 6
+Failures: 0
+Errors: 0
+Skipped: 0
+
+BUILD SUCCESS
+```
+
+Tests run against Redis DB2, keeping the application's DB1 data separate.
+
+## 13. Project Structure
 
 ```text
 BDA-Lab8-Redis-Book-Management/
@@ -301,36 +450,41 @@ BDA-Lab8-Redis-Book-Management/
 │
 ├── screenshots/
 │   ├── 01-main-menu.png
-│   ├── 02-create-read.png
-│   ├── 03-update-book.png
-│   └── 04-delete-book.png
+│   ├── 02.1-create-read.png
+│   ├── 02.2-view-all-books.png
+│   ├── 03-advanced-search.png
+│   ├── 04-update-book.png
+│   ├── 05-delete-book.png
+│   └── 06-statistics-analytics.png
 │
 ├── src/
-│   └── main/
-│       ├── java/
-│       │   └── com/
-│       │       └── bda/
-│       │           ├── Main.java
-│       │           ├── Book.java
-│       │           ├── BookService.java
-│       │           └── RedisConfig.java
-│       │
-│       └── resources/
+│   ├── main/
+│   │   └── java/
+│   │       └── com/bda/
+│   │           ├── Main.java
+│   │           ├── Book.java
+│   │           ├── BookService.java
+│   │           └── RedisConfig.java
+│   │
+│   └── test/
+│       └── java/
+│           └── com/bda/
+│               └── BookServiceTest.java
 │
 ├── .gitignore
 ├── pom.xml
 └── README.md
 ```
 
-## 13. Conclusion
+## 14. Conclusion
 
-The Redis Book Management System demonstrates how a Java application can interact with a NoSQL database using the Jedis client library.
+The Redis Book Management System demonstrates the integration of Java and Redis through the Jedis client library.
 
-Through this laboratory project, the fundamental concepts of Redis data storage and manipulation were applied in a practical context.
+The project applies Redis Hashes for book records, Sets for secondary indexing, and Sorted Sets for publication-year searches.
 
-The implementation provides a functional example of CRUD operations using Redis Hashes, while demonstrating database connectivity, data validation, and basic application architecture.
+It also demonstrates CRUD operations, index maintenance, Redis transactions, collection statistics, automated testing, and RDB persistence.
 
-This project reinforces the practical understanding of NoSQL database concepts and the integration of Redis into Java-based applications.
+The project provides a practical application of NoSQL database concepts covered in the Advanced Databases laboratory.
 
 ---
 
